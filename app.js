@@ -111,7 +111,7 @@ const W_WARMUP = { modus: 'zeit', zeit: 30, wdh: 12, wdhBis: null, saetze: 3, ka
 const W_HAUPT  = { modus: 'wdh', zeit: 40, wdh: 12, wdhBis: 15, saetze: 4, kann: true, pSatz: 60, pUebung: 90 };
 const EINST = { auto: true, vorlauf: 5, wechsel: 5, toene: true, karte: 'vorn', videoTon: 'immer', musik: 'vorrang', abschluss: 'still' };
 
-function leer() { return { version: 1, plaene: [], uebungen: {}, einst: { ...EINST }, verlauf: [] }; }
+function leer() { return { version: 1, plaene: [], uebungen: {}, einst: { ...EINST }, verlauf: [], notizen: { oben: '', unten: '' } }; }
 let S = leer();
 
 function neueUebung(name, hinweis = '', extra = {}) {
@@ -155,6 +155,7 @@ function zustandAus(z) {
   });
   n.einst = { ...EINST, ...(z.einst || {}) };
   n.verlauf = Array.isArray(z.verlauf) ? z.verlauf : [];
+  n.notizen = { oben: String(z.notizen?.oben || ''), unten: String(z.notizen?.unten || '') };
   return n;
 }
 // Beim Start aufräumen: Plan-Einträge ohne Übung entfernen. Übungen ohne Plan bleiben in der Bibliothek.
@@ -237,7 +238,50 @@ function zeige(v) {
   window.scrollTo(0, 0);
 }
 
+// Notizen auf der Startseite: erste Zeile = Überschrift, „- “ = Aufzählung, Telefon und E-Mail antippbar
+function notizLinks(t) {
+  return t
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, m => `<a href="mailto:${m}">${m}</a>`)
+    .replace(/(^|[^\w@.])(\+?\d[\d \/()-]{5,}\d)(?![\w@])/g, (m, vor, nr) => {
+      const ziffern = nr.replace(/[^\d+]/g, '');
+      return ziffern.replace('+', '').length >= 6 ? `${vor}<a href="tel:${ziffern}">${nr}</a>` : m;
+    });
+}
+function notizHtml(text) {
+  const zeilen = String(text || '').replace(/\s+$/, '').split('\n');
+  let html = '', liste = false, titel = false;
+  for (const roh of zeilen) {
+    const z = roh.trim();
+    const punkt = /^[-•*]\s+/.test(z);
+    if (liste && !punkt) { html += '</ul>'; liste = false; }
+    if (!z) { if (titel) html += '<div class="sn-luecke"></div>'; continue; }
+    const inhalt = notizLinks(esc(z.replace(/^[-•*]\s+/, '')));
+    if (!titel) { html += `<div class="sn-titel">${inhalt}</div>`; titel = true; continue; }
+    if (punkt) { if (!liste) { html += '<ul class="sn-liste">'; liste = true; } html += `<li>${inhalt}</li>`; }
+    else html += `<p>${inhalt}</p>`;
+  }
+  if (liste) html += '</ul>';
+  return html;
+}
+function renderNotizen() {
+  ['oben', 'unten'].forEach(wo => {
+    const el = $('#start-' + wo), t = S.notizen[wo];
+    el.innerHTML = t.trim()
+      ? `<div class="start-notiz" role="button" tabindex="0" data-notiz="${wo}" aria-label="Notiz bearbeiten">${notizHtml(t)}</div>`
+      : `<button class="sn-plus" type="button" data-notiz="${wo}">+ Notiz</button>`;
+  });
+}
+function notizSheet(wo) {
+  sheet(wo === 'oben' ? 'Notiz oben' : 'Notiz unten', `
+    <div class="form-group"><textarea id="sn-text" rows="7" placeholder="${wo === 'oben' ? 'Mein Training&#10;Seit März 2026 dabei' : 'Kontakt&#10;- Trainer Max: 0171 1234567&#10;- studio@beispiel.de'}">${esc(S.notizen[wo])}</textarea></div>
+    <p class="form-hinweis">Die erste Zeile wird zur Überschrift. Zeilen mit „-“ am Anfang werden Aufzählungspunkte. Telefonnummern und E-Mail-Adressen lassen sich antippen. Text löschen: Die Notiz verschwindet.</p>
+    <button class="btn-primary" id="sn-ok" type="button">Speichern</button>`);
+  $('#sn-ok').onclick = () => { S.notizen[wo] = $('#sn-text').value.replace(/\s+$/, ''); speichern(); sheetZu(); renderNotizen(); };
+  setTimeout(() => $('#sn-text')?.focus(), 250);
+}
+
 function renderStart() {
+  renderNotizen();
   const el = $('#start-liste');
   const plaene = S.plaene.filter(p => anzahlUe(p) > 0);
   if (!plaene.length) {
@@ -1294,6 +1338,14 @@ function verbinden() {
   $('#hilfe').addEventListener('click', e => { if (e.target.id === 'hilfe') { $('#hilfe').classList.add('hidden'); fensterOffen(); } });
   $$('#hilfe .hz-i').forEach(el => { const p = HZ[el.dataset.i]; if (p) el.innerHTML = svg(p); });
 
+  ['#start-oben', '#start-unten'].forEach(id => {
+    const el = $(id);
+    el.addEventListener('click', e => {
+      if (e.target.closest('a')) return;   // Telefon und E-Mail: Link öffnen, nicht bearbeiten
+      const d = e.target.closest('[data-notiz]'); if (d) notizSheet(d.dataset.notiz);
+    });
+    el.addEventListener('keydown', e => { const d = e.target.closest('[data-notiz]'); if (d && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); notizSheet(d.dataset.notiz); } });
+  });
   $('#start-liste').addEventListener('click', e => {
     const p = e.target.closest('[data-plan]'); if (p) { trainingStart(p.dataset.plan); return; }
     const ab = e.target.closest('[data-ablauf]'); if (ab) { ablaufSheet(S.plaene.find(x => x.id === ab.dataset.ablauf)); return; }

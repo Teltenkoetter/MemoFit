@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <title>MemoFit</title>
-  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
 
@@ -30,7 +30,9 @@
       <div class="seiten-kopf">
         <h2 class="seiten-titel">Training</h2>
       </div>
+      <div id="start-oben" class="start-notiz-wo"></div>
       <div id="start-liste" class="plan-karten"></div>
+      <div id="start-unten" class="start-notiz-wo"></div>
     </section>
 
     <!-- ── PLÄNE (Liste) ─────────────────────────────── -->
@@ -247,6 +249,7 @@
           <div class="modal-section-title"><span class="hz-i klein" data-i="plaene"></span>Planung</div>
           <div class="hz-liste">
             <div class="hz"><span class="hz-i" data-i="plaene"></span><div class="hz-t"><strong>Plan</strong> — ein Trainingstag · Blöcke wie Warm-up, Hauptteil A, Hauptteil B fassen die Übungen zusammen · den Namen antippen: Name und Notiz, z. B. Trainer oder Studio</div></div>
+            <div class="hz"><span class="hz-i" data-i="plaene"></span><div class="hz-t"><strong>Notizen auf der Startseite</strong> — „+ Notiz“ über und unter den Plänen · erste Zeile wird Überschrift · „-“ am Zeilenanfang: Aufzählung · Telefon und E-Mail antippbar · Text antippen zum Bearbeiten</div></div>
             <div class="hz"><span class="hz-i" data-i="werte"></span><div class="hz-t"><strong>Werte je Übung</strong> — Zeit oder Wiederholungen · Sätze · Pause zwischen Sätzen · Pause vor der nächsten Übung · eine neue Übung übernimmt die Werte der Übung davor</div></div>
             <div class="hz"><span class="hz-i" data-i="uebung"></span><div class="hz-t"><strong>Übung</strong> — Name · Hinweis · Werte · Seiten re/li · Gewicht · Video</div></div>
             <div class="hz"><span class="hz-i" data-i="bibliothek"></span><div class="hz-t"><strong>Übungen</strong> — oben „Pläne · Übungen“ umschalten · alle Übungen auf einen Blick · suchen · in welchen Plänen sie stehen</div></div>
@@ -304,6 +307,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"><span id="toast-text"></span><button id="toast-btn" type="button" class="hidden">Rückgängig</button></div>
 
-  <script src="app.js?v=18"></script>
+  <script src="app.js?v=19"></script>
 </body>
 </html>
