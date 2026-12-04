@@ -247,8 +247,12 @@ function notizLinks(t) {
       return ziffern.replace('+', '').length >= 6 ? `${vor}<a href="tel:${ziffern}">${nr}</a>` : m;
     });
 }
-function notizHtml(text) {
+function notizHtml(text, nurListe = false) {
   const zeilen = String(text || '').replace(/\s+$/, '').split('\n');
+  if (nurListe) {   // unten: jede Zeile ein Aufzählungspunkt, ohne Überschrift
+    const li = zeilen.map(z => z.trim().replace(/^[-•*]\s*/, '')).filter(Boolean).map(z => `<li>${notizLinks(esc(z))}</li>`).join('');
+    return `<div class="sn-kopf">Notizen und Fragen</div><ul class="sn-liste">${li}</ul>`;
+  }
   let html = '', liste = false, titel = false;
   for (const roh of zeilen) {
     const z = roh.trim();
@@ -267,14 +271,16 @@ function renderNotizen() {
   ['oben', 'unten'].forEach(wo => {
     const el = $('#start-' + wo), t = S.notizen[wo];
     el.innerHTML = t.trim()
-      ? `<div class="start-notiz" role="button" tabindex="0" data-notiz="${wo}" aria-label="Notiz bearbeiten">${notizHtml(t)}</div>`
-      : `<button class="sn-plus" type="button" data-notiz="${wo}">+ Notiz</button>`;
+      ? `<div class="start-notiz" role="button" tabindex="0" data-notiz="${wo}" aria-label="Notiz bearbeiten">${notizHtml(t, wo === 'unten')}</div>`
+      : `<button class="sn-plus" type="button" data-notiz="${wo}">${wo === 'oben' ? '+ Information' : '+ Notizen und Fragen'}</button>`;
   });
 }
 function notizSheet(wo) {
-  sheet(wo === 'oben' ? 'Notiz oben' : 'Notiz unten', `
-    <div class="form-group"><textarea id="sn-text" rows="7" placeholder="${wo === 'oben' ? 'Mein Training&#10;Seit März 2026 dabei' : 'Kontakt&#10;- Trainer Max: 0171 1234567&#10;- studio@beispiel.de'}">${esc(S.notizen[wo])}</textarea></div>
-    <p class="form-hinweis">Die erste Zeile wird zur Überschrift. Zeilen mit „-“ am Anfang werden Aufzählungspunkte. Telefonnummern und E-Mail-Adressen lassen sich antippen. Text löschen: Die Notiz verschwindet.</p>
+  sheet(wo === 'oben' ? 'Information' : 'Notizen und Fragen', `
+    <div class="form-group"><textarea id="sn-text" rows="7" placeholder="${wo === 'oben' ? 'Mein Training&#10;Seit März 2026 dabei&#10;Trainer Max: 0171 1234567' : 'Ausfallschritt: Knie nach innen normal?&#10;Rudern: welches Band?'}">${esc(S.notizen[wo])}</textarea></div>
+    <p class="form-hinweis">${wo === 'oben'
+      ? 'Die erste Zeile wird zur Überschrift. Zeilen mit „-“ am Anfang werden Aufzählungspunkte.'
+      : 'Jede Zeile wird ein Aufzählungspunkt. Im Training legt der Stift ✎ oben eine neue Zeile mit dem Namen der Übung an. Beantwortete Fragen hier einfach löschen.'} Telefonnummern und E-Mail-Adressen lassen sich antippen. Text löschen: Der Bereich verschwindet.</p>
     <button class="btn-primary" id="sn-ok" type="button">Speichern</button>`);
   $('#sn-ok').onclick = () => { S.notizen[wo] = $('#sn-text').value.replace(/\s+$/, ''); speichern(); sheetZu(); renderNotizen(); };
   setTimeout(() => $('#sn-text')?.focus(), 250);
@@ -865,7 +871,7 @@ function videoElement() {
   v.addEventListener('timeupdate', videoLoop);
   v.addEventListener('ended', videoLoop);
   ['play', 'pause', 'volumechange'].forEach(ev => v.addEventListener(ev, () => { audioPruefen(); lautKnopf(); }));
-  v.addEventListener('loadedmetadata', () => { const c = L && L.clip; if (c?.start) v.currentTime = c.start; });
+  v.addEventListener('loadedmetadata', () => { const c = L && L.clip; if (c?.start) v.currentTime = c.start; videoAnzeige(); });
   return v;
 }
 // Im Training läuft das Video bildschirmfüllend (CSS: object-fit: cover).
@@ -939,10 +945,37 @@ function videoLoop() {
       if (L.vorschauGross) { vorschauEnde(); return; }
       v.muted = tonStumm(L.videoUe);
     }
-    if (liste.length > 1) clipSetzen(liste, naechster);
+    if (liste.length > 1) { clipSetzen(liste, naechster); videoAnzeige(); }
     else if (amEnde || t < start - 0.3) { v.currentTime = start; L.vZeit = start; }
     if (lief && v.paused) videoSpielen();
   } else if (t < start - 0.3) { v.currentTime = start; L.vZeit = start; }
+}
+const ICON_DREHEN = svg('<rect x="7" y="3" width="10" height="16" rx="2"/><path d="M20.5 12a8.5 8.5 0 0 1-8.5 8.5"/><path d="M14.5 18.5l-2.5 2 2.5 2"/>', 1.8);
+// Punkte über dem Video (mehrere Videos) und Hinweis „Handy drehen“, wenn Video und Handy verschieden liegen
+function videoZusatz(slot, ueId) {
+  const n = clipsBereit(S.uebungen[ueId]).length;
+  return (n > 1 ? `<div class="t-vpunkte" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<span${i === 0 ? ' class="an"' : ''}></span>`).join('')}</div>` : '')
+    + `<div class="t-drehen" aria-hidden="true">${ICON_DREHEN}<span>Handy drehen</span></div>`;
+}
+function videoAnzeige() {
+  if (!L || !L.video) return;
+  const v = L.video, slot = v.parentNode;
+  if (!slot || !slot.classList?.contains('t-video-slot')) return;
+  $$('#training .t-vpunkte span').forEach((s, i) => s.classList.toggle('an', i === L.clipNr));
+  const w = v.videoWidth, h = v.videoHeight;
+  const handyQuer = innerWidth > innerHeight;
+  const falsch = !!w && !!h && ((w > h * 1.1 && !handyQuer) || (h > w * 1.1 && handyQuer));
+  slot.classList.toggle('drehen', falsch);
+}
+window.addEventListener('resize', () => setTimeout(videoAnzeige, 80));
+// Wischen auf dem Video: anderes Video derselben Übung
+function videoWechsel(d) {
+  const liste = clipsBereit(S.uebungen[L.videoUe]);
+  if (liste.length < 2) return false;
+  clipSetzen(liste, (L.clipNr + d + liste.length) % liste.length);
+  const v = L.video; if (v.isConnected) videoSpielen();
+  videoAnzeige();
+  return true;
 }
 function videoSync() {
   if (!L || !L.video) return;
@@ -958,7 +991,8 @@ function videoSync() {
     L.videoUe = ue.id; L.vArt = art;
     clipSetzen(liste, 0);
   }
-  if (v.parentNode !== slot) slot.appendChild(v);
+  if (v.parentNode !== slot) slot.prepend(v);
+  videoAnzeige();
   const st = cur();
   if (art === 'gross') { v.muted = S.einst.videoTon === 'aus'; videoSpielen(); }
   else {
@@ -1109,7 +1143,8 @@ function render() {
   const kNext = arbeit ? L.i : naechsteArbeit(L.einschub ? L.i : L.i + 1);
   const ziel = kNext >= 0 ? L.out[kNext] : null;
   const x = L.ues[(ziel || st).ui];
-  const ort = `<b>${esc(x.b.name)}</b> · Übung ${(ziel || st).ui + 1} von ${L.ues.length}`;
+  const imBlock = L.ues.filter(u => u.b === x.b);
+  const ort = `<b>${esc(x.b.name)}</b><span class="t-ort-zahl">${imBlock.indexOf(x) + 1} / ${imBlock.length}</span>`;
   const hatVorschau = !arbeit && ziel && clipsBereit(x.ue).length > 0;
   if (!hatVorschau) L.vorschauGross = false;
 
@@ -1125,27 +1160,30 @@ function render() {
         <div class="t-name" ${O(2)}>${esc(x.ue.name)}</div>
         ${x.ue.hinweis ? `<div class="t-hinweis" ${O(3)}>${esc(x.ue.hinweis)}</div>` : ''}
         <div class="t-gleich" ${O(7)}>${gleichText()}</div>
-        ${clipsVon(x.ue).length ? `<div class="t-video-tipp" ${O(8)}>Antippen: ${clipsVon(x.ue).length > 1 ? 'Videos' : 'Video'}</div>` : ''}
+        ${clipsVon(x.ue).length ? `<div class="t-video-tipp" ${O(8)}>Antippen: ${clipsVon(x.ue).length > 1 ? 'Videos · dort wischen: nächstes Video' : 'Video'}</div>` : ''}
       </div>`;
     const unten = w.modus === 'zeit'
       ? `<span class="t-vzahl"><span class="zahl-wert"></span>${L.halt ? '<small>angehalten</small>' : ''}</span>`
       : `<span class="t-vunten"><span class="t-vzahl">${wdhText(w)}<small>Wdh.</small></span><button class="btn-fertig klein" type="button" data-a="fertig">fertig</button></span>`;
     hinten = clipsVon(x.ue).length
-      ? `<div class="t-video-slot" data-ue="${x.ue.id}"></div>
+      ? `<div class="t-video-slot" data-ue="${x.ue.id}">${videoZusatz(null, x.ue.id)}</div>
          <div class="t-video-leiste"><div class="t-vtext"><div class="t-vname">${esc(x.ue.name)}</div><div class="t-zeile"><b>${satzText(st)}</b></div></div>${unten}</div>`
       : x.ue.hinweis
       ? `<div class="t-zeile">${esc(x.ue.name)} · ${satzText(st)}</div><div class="t-hinweis-gross">${esc(x.ue.hinweis)}</div>`
       : `<div class="t-name">${esc(x.ue.name)}</div><div class="t-rueck-leer">Kein Hinweis eingetragen.</div>`;
   } else if (L.vorschauGross) {
-    vorn = `<div class="t-video-slot gross" data-ue="${x.ue.id}"></div>
-      <div class="t-video-leiste"><div class="t-vtext"><div class="t-vname">${esc(x.ue.name)}</div><div class="t-zeile">Vorschau · Antippen: zurück zur Pause</div></div></div>`;
+    vorn = `<div class="t-video-slot gross" data-ue="${x.ue.id}">${videoZusatz(null, x.ue.id)}</div>
+      <div class="t-video-leiste"><div class="t-vtext"><div class="t-vname">${esc(x.ue.name)}</div><div class="t-zeile">Vorschau · Antippen: zurück zur Pause${clipsBereit(x.ue).length > 1 ? ' · wischen: nächstes Video' : ''}</div></div></div>`;
   } else {
     const titel = st.typ === 'bereit' ? 'Bereit' : st.typ === 'wechsel' ? 'Seite wechseln' : 'Pause';
     let unten = '';
     if (L.warte) unten = `<div class="t-stopp" ${O(10)}><button type="button" data-a="plus15">+15 s</button><button type="button" class="haupt" data-a="los">weiter</button></div>`;
-    else if (L.halt) unten = `<div class="t-stopp-text" ${O(9)}>angehalten</div><div class="t-stopp" ${O(10)}><button type="button" data-a="plus15">+15 s</button><button type="button" class="haupt" data-a="fortsetzen">weiter</button></div>`
+    else if (L.halt) unten = `<div class="t-stopp-text" ${O(9)}>angehalten</div><div class="t-stopp" ${O(10)}><button type="button" data-a="minus15">−15 s</button><button type="button" data-a="plus15">+15 s</button><button type="button" class="haupt" data-a="fortsetzen">weiter</button></div>`
       + (st.kannNaechster ? `<button class="btn-auslassen" type="button" data-a="auslassen" ${O(11)}>Satz auslassen, zur nächsten Übung</button>` : '');
-    else if (st.kannNaechster) unten = `<div class="t-kann" ${O(9)}><p>Noch einer?</p><button class="btn-auslassen" type="button" data-a="auslassen">auslassen, zur nächsten Übung</button></div>`;
+    else {
+      unten = `<div class="t-zeitknoepfe" ${O(9)}><button type="button" data-a="minus15">−15 s</button><button type="button" data-a="plus15">+15 s</button></div>`;
+      if (st.kannNaechster) unten += `<div class="t-kann" ${O(10)}><p>Noch einer?</p><button class="btn-auslassen" type="button" data-a="auslassen">auslassen, zur nächsten Übung</button></div>`;
+    }
     const vor = ziel ? `<div class="t-vorschau" ${O(8)}>
         <div class="t-gleich">Gleich · ${satzText(ziel)}${x.ue.kg != null ? ' · ' + esc(kgText(x.ue)) : ''}</div>
         <div class="t-name">${esc(x.ue.name)}</div>
@@ -1160,7 +1198,8 @@ function render() {
     <div class="t-oben">
       <button class="t-x" type="button" data-a="abbrechen" aria-label="Training beenden">✕</button>
       <button class="t-ort" type="button" data-a="ablauf" aria-label="Ablauf zeigen">${ort} <span class="t-ort-pfeil" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg></span></button>
-      ${L.hatVideo ? `<button class="t-x t-laut" type="button" data-a="laut" aria-label="Videoton"></button>` : '<span class="t-platz"></span>'}
+      <button class="t-x t-stift" type="button" data-a="notiz" aria-label="Frage oder Notiz">${svg('<path d="M4 20h4L19 9l-4-4L4 16Z"/><path d="M13.5 6.5l4 4"/>', 1.9)}</button>
+      ${L.hatVideo ? `<button class="t-x t-laut" type="button" data-a="laut" aria-label="Videoton"></button>` : ''}
     </div>
     <div class="t-mitte">
       <div class="t-karte ${arbeit && L.karte === 'hinten' ? 'hinten' : ''}" role="group" aria-label="Übungskarte">
@@ -1229,6 +1268,19 @@ function aktion(a) {
     }
     case 'weiter': springe(1); break;
     case 'laut': lautUmschalten(); break;
+    case 'notiz': {
+      if (L.vorschauGross) vorschauEnde();
+      if (L.ende) break;
+      L.sheetHalt = !L.halt && !L.warte; if (L.sheetHalt) anhalten(true);
+      trainingsNotiz(); break;
+    }
+    case 'minus15': {
+      if (!Number.isFinite(L.dauerMs) || L.warte) break;
+      const rest = restMs(), neu = Math.max(5000, rest - 15000), weg = rest - neu;
+      if (weg <= 0) break;
+      L.dauerMs -= weg; if (L.halt) L.haltRest = neu;
+      render(); break;
+    }
     case 'ablauf': {
       if (L.vorschauGross) vorschauEnde();
       if (L.ende) break;
@@ -1268,6 +1320,27 @@ function ablaufSheet(plan) {
     springeZu(ziel);
   };
 }
+// Stift ✎ im Training: Frage oder Notiz zur Übung, landet als neue Zeile unten auf der Startseite
+function trainingsNotiz() {
+  const st = cur(), k = naechsteArbeit(L.einschub ? L.i : L.i + 1);
+  const ui = st.typ === 'bereit' ? (k >= 0 ? L.out[k].ui : st.ui) : st.ui;   // in der Pause: die Übung, die gerade fertig ist
+  sheet('Frage oder Notiz', `
+    <div class="form-group"><label for="tn-ue">Übung</label><select id="tn-ue">${L.ues.map((x, i) => `<option value="${i}"${i === ui ? ' selected' : ''}>${esc(x.ue.name)}</option>`).join('')}<option value="-1">– ohne Übung –</option></select></div>
+    <div class="form-group"><textarea id="tn-text" rows="4" placeholder="z. B. Knie nach innen normal?"></textarea></div>
+    <p class="form-hinweis">Steht danach auf der Startseite unter „Notizen und Fragen“.</p>
+    <button class="btn-primary" id="tn-ok" type="button">Speichern</button>`);
+  $('#tn-ok').onclick = () => {
+    const text = $('#tn-text').value.trim().replace(/\s*\n\s*/g, ' ');
+    const i = +$('#tn-ue').value;
+    if (text) {
+      const zeile = i >= 0 ? `${L.ues[i].ue.name}: ${text}` : text;
+      S.notizen.unten = (S.notizen.unten.replace(/\s+$/, '') + '\n' + zeile).replace(/^\n/, '');
+      speichern(); toast('Notiz gespeichert');
+    }
+    sheetZu(); sheetWeiter();
+  };
+  setTimeout(() => $('#tn-text')?.focus(), 250);
+}
 function sheetWeiter() { if (L && !L.ende && L.sheetHalt) { L.sheetHalt = false; anhalten(false); } }
 function springeZu(ui) {
   const k = uebungStart(ui); if (k < 0) return;
@@ -1304,7 +1377,11 @@ function trainingVerbinden() {
   t.addEventListener('touchend', e => {
     if (x0 == null || !L || L.ende) return;
     const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null;
-    if (Math.abs(dx) > 70 && Math.abs(dy) < 60) springe(dx < 0 ? 1 : -1);
+    if (Math.abs(dx) > 70 && Math.abs(dy) < 60) {
+      const aufVideo = (cur().typ === 'arbeit' && L.karte === 'hinten') || L.vorschauGross;
+      if (aufVideo && videoWechsel(dx < 0 ? 1 : -1)) return;   // mehrere Videos: wischen wechselt das Video
+      springe(dx < 0 ? 1 : -1);
+    }
   }, { passive: true });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && L && !L.ende) { wachHalten(); tick(); } });
 }
