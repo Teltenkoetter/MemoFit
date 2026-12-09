@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <title>MemoFit</title>
-  <link rel="stylesheet" href="style.css?v=20">
+  <link rel="stylesheet" href="style.css?v=22">
 </head>
 <body>
 
@@ -102,6 +102,15 @@
       </div>
 
       <div class="card">
+        <div class="card-header"><h2>Trainingszeit oben</h2></div>
+        <div class="seg" id="e-zeit" role="group" aria-label="Trainingszeit oben">
+          <button type="button" data-wert="1">zeigen</button>
+          <button type="button" data-wert="0">aus</button>
+        </div>
+        <p class="form-hinweis">Klein unter Block und Übung: wie lange das Training schon läuft. Nur zur Orientierung.</p>
+      </div>
+
+      <div class="card">
         <div class="card-header"><h2>Bereit vor dem Start</h2></div>
         <div class="seg" id="e-vorlauf" role="group" aria-label="Vorlauf">
           <button type="button" data-wert="0">aus</button>
@@ -164,11 +173,12 @@
 
       <div class="card">
         <div class="card-header"><h2>Daten</h2></div>
-        <p class="card-text">Alles bleibt auf diesem Gerät. Nichts wird übertragen. Mit einer Sicherungsdatei nimmst du Pläne und Gewichte auf ein anderes Gerät mit.</p>
+        <p class="card-text">Alles bleibt auf diesem Gerät. Nichts wird übertragen. Mit einer Sicherungsdatei nimmst du Pläne und Gewichte auf ein anderes Gerät mit. „Mit Videos“ packt zusätzlich alle Videos in eine ZIP-Datei, große Sammlungen in mehrere Teile.</p>
         <div class="btn-reihe">
           <button class="btn-secondary" id="btn-export" type="button">Daten sichern (Datei)</button>
+          <button class="btn-secondary" id="btn-export-zip" type="button">Sichern mit Videos (ZIP)</button>
           <button class="btn-secondary" id="btn-import" type="button">Sicherung laden …</button>
-          <input type="file" id="import-datei" accept="application/json,.json" hidden>
+          <input type="file" id="import-datei" accept="application/json,.json,application/zip,.zip" multiple hidden>
           <button class="btn-leise" id="btn-beispiel" type="button">Beispielplan hinzufügen</button>
           <button class="btn-leise" id="btn-alles-loeschen" type="button">Alles löschen …</button>
         </div>
@@ -241,7 +251,8 @@
             <div class="hz"><span class="hz-i" data-i="video"></span><div class="hz-t"><strong>Vorschau</strong> — vor jeder Übung mit Video (Bereit, Pause, Seitenwechsel) · „Vorschau“ antippen: Video groß mit Ton, die Pause hält an · danach oder per Tipp aufs Video zurück, mit mindestens 15 s Restzeit</div></div>
             <div class="hz"><span class="hz-i" data-i="wischen"></span><div class="hz-t"><strong>Wischen</strong> — nach links: nächste Übung · nach rechts: zurück · oder ‹ › unten · auf dem Video mit mehreren Videos: nächstes Video, die Punkte oben zeigen welches</div></div>
             <div class="hz"><span class="hz-i" data-i="drehen"></span><div class="hz-t"><strong>Handy drehen</strong> — liegt ein Video quer und das Handy hochkant (oder umgekehrt), erscheint oben „Handy drehen“</div></div>
-            <div class="hz"><span class="hz-i" data-i="plaene"></span><div class="hz-t"><strong>Oben in der Mitte</strong> — Block und Übung im Block, z. B. HAUPTTEIL A 2 / 3 · antippen: Ablauf</div></div>
+            <div class="hz"><span class="hz-i" data-i="plaene"></span><div class="hz-t"><strong>Oben in der Mitte</strong> — Block und Übung im Block, z. B. HAUPTTEIL A 2 / 3 · darunter die Trainingszeit (abschaltbar in den Einstellungen) · antippen: Ablauf</div></div>
+            <div class="hz"><span class="hz-i" data-i="video"></span><div class="hz-t"><strong>Durchsehen</strong> — im Ablauf „Durchsehen“ · alle Übungen nacheinander, ohne Uhr: Videos mit Infofeld · wischen oder ‹ › springt · antippen hält an</div></div>
             <div class="hz"><span class="hz-i" data-i="uebung"></span><div class="hz-t"><strong>Stift ✎ oben</strong> — Frage oder Notiz zur Übung · das Training hält an · landet auf der Startseite unter „Notizen und Fragen“</div></div>
             <div class="hz"><span class="hz-i" data-i="halt"></span><div class="hz-t"><strong>Anhalten</strong> — ❙❙ unten · ✕ oben beendet das Training</div></div>
             <div class="hz"><span class="hz-i" data-i="drehen"></span><div class="hz-t"><strong>Quer oder hoch</strong> — Handy auf die Bank stellen oder auf den Boden legen · der Bildschirm bleibt an</div></div>
@@ -285,7 +296,7 @@
           <div class="modal-section-title"><span class="hz-i klein" data-i="sichern"></span>Daten &amp; Backup</div>
           <div class="hz-liste">
             <div class="hz"><span class="hz-i" data-i="geraet"></span><div class="hz-t"><strong>Nur auf diesem Gerät</strong> — nichts wird übertragen</div></div>
-            <div class="hz"><span class="hz-i" data-i="sichern"></span><div class="hz-t"><strong>Daten sichern</strong> — erzeugt eine kleine Datei mit Plänen und Gewichten · ohne Videos: die Originale liegen in Fotos oder iCloud und lassen sich neu zuordnen</div></div>
+            <div class="hz"><span class="hz-i" data-i="sichern"></span><div class="hz-t"><strong>Daten sichern</strong> — kleine Datei mit Plänen, Gewichten und Notizen, ohne Videos · „Sichern mit Videos“: ZIP mit allem, große Sammlungen in Teilen bis etwa 300 MB · Teilen: „In Dateien sichern“ oder AirDrop · Laden: „Sicherung laden …“, bei Teilen alle zusammen auswählen</div></div>
             <div class="hz"><span class="hz-i" data-i="laden"></span><div class="hz-t"><strong>Sicherung laden</strong> — Umzug auf ein anderes Gerät</div></div>
           </div>
         </div>
@@ -310,6 +321,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"><span id="toast-text"></span><button id="toast-btn" type="button" class="hidden">Rückgängig</button></div>
 
-  <script src="app.js?v=20"></script>
+  <script src="app.js?v=22"></script>
 </body>
 </html>

@@ -109,7 +109,7 @@ function speichern() {
 // ── Zustand ─────────────────────────────────────────────
 const W_WARMUP = { modus: 'zeit', zeit: 30, wdh: 12, wdhBis: null, saetze: 3, kann: true, pSatz: 15, pUebung: 30 };
 const W_HAUPT  = { modus: 'wdh', zeit: 40, wdh: 12, wdhBis: 15, saetze: 4, kann: true, pSatz: 60, pUebung: 90 };
-const EINST = { auto: true, vorlauf: 5, wechsel: 5, toene: true, karte: 'vorn', videoTon: 'immer', musik: 'vorrang', abschluss: 'still' };
+const EINST = { auto: true, vorlauf: 5, wechsel: 5, toene: true, karte: 'vorn', videoTon: 'immer', musik: 'vorrang', abschluss: 'still', zeitOben: true };
 
 function leer() { return { version: 1, plaene: [], uebungen: {}, einst: { ...EINST }, verlauf: [], notizen: { oben: '', unten: '' } }; }
 let S = leer();
@@ -682,6 +682,124 @@ function bestaetigen(titel, text, jaText, ja, neinText = 'Abbrechen', nein) {
 
 // ── Einstellungen ───────────────────────────────────────
 function segSetzen(id, wert) { $$(`#${id} button`).forEach(b => b.classList.toggle('an', b.dataset.wert === String(wert))); }
+
+// ── Sicherung mit Videos: ZIP ohne Packen (Videos sind schon komprimiert), Teile bis etwa 300 MB ──
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+async function crc32(blob) {
+  let c = 0xFFFFFFFF;
+  for (let o = 0; o < blob.size; o += 8388608) {
+    const b = new Uint8Array(await blob.slice(o, o + 8388608).arrayBuffer());
+    for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8);
+  }
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+async function zipBauen(eintraege) {
+  const enc = new TextEncoder(), d = new Date(), teile = [], zentral = [];
+  const zeit = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+  const datum = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  let off = 0;
+  for (const e of eintraege) {
+    const name = enc.encode(e.name), crc = await crc32(e.blob), gr = e.blob.size;
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+    h.setUint16(10, zeit, true); h.setUint16(12, datum, true); h.setUint32(14, crc, true); h.setUint32(18, gr, true); h.setUint32(22, gr, true);
+    h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+    teile.push(h.buffer, name, e.blob);
+    const z = new DataView(new ArrayBuffer(46));
+    z.setUint32(0, 0x02014b50, true); z.setUint16(4, 20, true); z.setUint16(6, 20, true); z.setUint16(8, 0x0800, true); z.setUint16(10, 0, true);
+    z.setUint16(12, zeit, true); z.setUint16(14, datum, true); z.setUint32(16, crc, true); z.setUint32(20, gr, true); z.setUint32(24, gr, true);
+    z.setUint16(28, name.length, true); z.setUint32(42, off, true);
+    zentral.push(z.buffer, name);
+    off += 30 + name.length + gr;
+  }
+  const zGr = zentral.reduce((a, b) => a + b.byteLength, 0);
+  const ende = new DataView(new ArrayBuffer(22));
+  ende.setUint32(0, 0x06054b50, true); ende.setUint16(8, eintraege.length, true); ende.setUint16(10, eintraege.length, true);
+  ende.setUint32(12, zGr, true); ende.setUint32(16, off, true);
+  return new Blob([...teile, ...zentral, ende.buffer], { type: 'application/zip' });
+}
+async function zipLesen(file) {
+  const tail = new DataView(await file.slice(Math.max(0, file.size - 65557)).arrayBuffer());
+  let p = -1;
+  for (let i = tail.byteLength - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { p = i; break; }
+  if (p < 0) throw new Error('kein ZIP');
+  const n = tail.getUint16(p + 10, true), zGr = tail.getUint32(p + 12, true), zOff = tail.getUint32(p + 16, true);
+  const zd = new DataView(await file.slice(zOff, zOff + zGr).arrayBuffer()), dec = new TextDecoder(), out = [];
+  let q = 0;
+  for (let k = 0; k < n && q + 46 <= zd.byteLength; k++) {
+    if (zd.getUint32(q, true) !== 0x02014b50) break;
+    const meth = zd.getUint16(q + 10, true), gr = zd.getUint32(q + 20, true), nl = zd.getUint16(q + 28, true);
+    const xl = zd.getUint16(q + 30, true), cl = zd.getUint16(q + 32, true), lo = zd.getUint32(q + 42, true);
+    const name = dec.decode(new Uint8Array(zd.buffer, q + 46, nl));
+    q += 46 + nl + xl + cl;
+    const lh = new DataView(await file.slice(lo, lo + 30).arrayBuffer());
+    const start = lo + 30 + lh.getUint16(26, true) + lh.getUint16(28, true);
+    out.push({ name, meth, blob: file.slice(start, start + gr) });
+  }
+  return out;
+}
+const VIDEO_ENDUNG = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/x-m4v': 'm4v' };
+const ENDUNG_TYP = { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', m4v: 'video/x-m4v' };
+const heute = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+async function exportMitVideos() {
+  const ids = [...new Set(Object.values(S.uebungen).flatMap(clipsVon).map(c => c.id))];
+  sheet('Sicherung mit Videos', '<p class="card-text" id="zip-stand">Videos werden gesammelt …</p>');
+  const videos = [];
+  for (const id of ids) { const b = await videoLaden(id); if (b) videos.push({ id, blob: b }); }
+  const GRENZE = 300 * 1048576, gruppen = [[]];
+  let summe = 0;
+  for (const v of videos) {
+    if (summe + v.blob.size > GRENZE && gruppen[gruppen.length - 1].length) { gruppen.push([]); summe = 0; }
+    gruppen[gruppen.length - 1].push(v); summe += v.blob.size;
+  }
+  const json = new Blob([JSON.stringify({ app: 'MemoFit', ...kopie(S) }, null, 1)], { type: 'application/json' });
+  const dateien = [];
+  for (let t = 0; t < gruppen.length; t++) {
+    const stand = $('#zip-stand'); if (stand) stand.textContent = `Datei ${t + 1} von ${gruppen.length} wird erstellt …`;
+    const zip = await zipBauen([{ name: 'memofit.json', blob: json },
+      ...gruppen[t].map(v => ({ name: `videos/${v.id}.${VIDEO_ENDUNG[v.blob.type] || 'mp4'}`, blob: v.blob }))]);
+    const name = `memofit-mit-videos-${heute()}${gruppen.length > 1 ? `-teil-${t + 1}-von-${gruppen.length}` : ''}.zip`;
+    dateien.push(new File([zip], name, { type: 'application/zip' }));
+  }
+  if ($('#sheet').classList.contains('hidden')) return;   // inzwischen geschlossen
+  const teilen = f => navigator.canShare?.({ files: [f] });
+  sheet('Sicherung mit Videos', `
+    <p class="card-text">${videos.length} ${videos.length === 1 ? 'Video' : 'Videos'}, dazu Pläne, Übungen, Ausschnitte und Notizen.${dateien.length > 1 ? ` Aufgeteilt in ${dateien.length} Dateien, bitte alle sichern.` : ''}</p>
+    <div class="zip-liste">${dateien.map((f, i) => `<div class="zip-zeile"><div><div class="nm">${esc(f.name)}</div><div class="info">${mbText(f.size)}</div></div>
+      <div class="zip-knoepfe">${teilen(f) ? `<button class="btn-klein" type="button" data-teilen="${i}">Teilen …</button>` : ''}<button class="btn-klein" type="button" data-laden="${i}">Speichern</button></div></div>`).join('')}</div>
+    <p class="form-hinweis">Teilen: „In Dateien sichern“ oder AirDrop auf den Mac. Laden: unter „Daten“ → „Sicherung laden …“, bei mehreren Teilen alle zusammen auswählen.</p>`);
+  $('#sheet-body .zip-liste').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.teilen != null) navigator.share({ files: [dateien[+b.dataset.teilen]] }).catch(() => {});
+    if (b.dataset.laden != null) {
+      const f = dateien[+b.dataset.laden], a = document.createElement('a');
+      a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    }
+  };
+}
+async function importZip(files) {
+  let neu = null; const videos = new Map();
+  try {
+    for (const f of files) {
+      for (const e of await zipLesen(f)) {
+        if (e.meth !== 0) throw new Error('gepackt');
+        if (e.name === 'memofit.json') { if (!neu) neu = JSON.parse(await e.blob.text()); }
+        else { const m = e.name.match(/^videos\/(.+)\.(\w+)$/); if (m) videos.set(m[1], new Blob([e.blob], { type: ENDUNG_TYP[m[2].toLowerCase()] || 'video/mp4' })); }
+      }
+    }
+  } catch (err) {
+    toast(err.message === 'gepackt' ? 'Diese ZIP-Datei wurde neu gepackt. Bitte die Originaldatei von MemoFit nehmen.' : 'Diese Datei ist keine MemoFit-Sicherung');
+    return;
+  }
+  if (!neu || neu.version !== 1 || !Array.isArray(neu.plaene)) { toast('Diese Datei ist keine MemoFit-Sicherung'); return; }
+  bestaetigen('Sicherung mit Videos laden?', `${neu.plaene.length} ${neu.plaene.length === 1 ? 'Plan' : 'Pläne'} und ${videos.size} ${videos.size === 1 ? 'Video' : 'Videos'}. Das ersetzt Pläne und Übungen, die jetzt auf diesem Gerät sind.`, 'Laden', async () => {
+    toast('Videos werden übernommen …');
+    for (const [id, blob] of videos) await videoSpeichern(id, blob);
+    S = zustandAus(neu); clipKeys = null; speichern(); zeige('start');
+    toast(`Sicherung geladen · ${videos.size} ${videos.size === 1 ? 'Video' : 'Videos'}`);
+  });
+}
 async function renderEinst() {
   segSetzen('e-auto', S.einst.auto ? 1 : 0);
   segSetzen('e-vorlauf', S.einst.vorlauf);
@@ -690,6 +808,7 @@ async function renderEinst() {
   segSetzen('e-videoton', S.einst.videoTon);
   segSetzen('e-musik', S.einst.musik);
   segSetzen('e-abschluss', S.einst.abschluss);
+  segSetzen('e-zeit', S.einst.zeitOben ? 1 : 0);
   const t = $('#speicher-text');
   try {
     const est = navigator.storage?.estimate ? await navigator.storage.estimate() : null;
@@ -705,6 +824,7 @@ async function renderEinst() {
 function einstVerbinden() {
   const seg = (id, f) => $$(`#${id} button`).forEach(b => b.onclick = () => { f(b.dataset.wert); speichern(); renderEinst(); });
   seg('e-auto', v => S.einst.auto = v === '1');
+  seg('e-zeit', v => S.einst.zeitOben = v === '1');
   seg('e-videoton', v => S.einst.videoTon = v);
   seg('e-musik', v => { S.einst.musik = v; audioPruefen(); });
   seg('e-vorlauf', v => S.einst.vorlauf = +v);
@@ -718,15 +838,18 @@ function einstVerbinden() {
     renderEinst();
   };
   $('#btn-export').onclick = () => {
-    const d = new Date(), tag = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const tag = heute();
     const blob = new Blob([JSON.stringify({ app: 'MemoFit', ...kopie(S) }, null, 1)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `memofit-sicherung-${tag}.json`;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     toast('Sicherung erstellt');
   };
+  $('#btn-export-zip').onclick = () => exportMitVideos();
   $('#btn-import').onclick = () => $('#import-datei').click();
   $('#import-datei').onchange = async e => {
-    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    const alle = [...e.target.files]; e.target.value = ''; if (!alle.length) return;
+    if (alle.some(x => /\.zip$/i.test(x.name) || x.type === 'application/zip')) { importZip(alle); return; }
+    const f = alle[0];
     let neu = null; try { neu = JSON.parse(await f.text()); } catch {}
     if (!neu || neu.version !== 1 || !Array.isArray(neu.plaene)) { toast('Diese Datei ist keine MemoFit-Sicherung'); return; }
     bestaetigen('Sicherung laden?', `${neu.plaene.length} ${neu.plaene.length === 1 ? 'Plan' : 'Pläne'}. Das ersetzt alles, was jetzt auf diesem Gerät ist.`, 'Laden', () => {
@@ -1062,8 +1185,14 @@ function tick() {
   ringAktualisieren();
   audioPruefen();
 }
+// Trainingszeit seit dem Start (nur Orientierung, kein Vergleich)
+function trainingsZeit() {
+  const m = Math.max(0, Math.floor((jetzt() - L.t0) / 60000));
+  return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} h`;
+}
 function ringAktualisieren() {
   if (!L || L.ende) return;
+  const uhr = $('#training .t-uhr'); if (uhr) uhr.textContent = trainingsZeit();
   if (L.video && !L.video.paused) videoLoop();
   const bogen = $('#training .bogen'), zahlen = $$('#training .zahl-wert');
   if (!bogen || !zahlen.length) return;
@@ -1197,7 +1326,7 @@ function render() {
   t.innerHTML = `
     <div class="t-oben">
       <button class="t-x" type="button" data-a="abbrechen" aria-label="Training beenden">✕</button>
-      <button class="t-ort" type="button" data-a="ablauf" aria-label="Ablauf zeigen">${ort} <span class="t-ort-pfeil" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg></span></button>
+      <button class="t-ort" type="button" data-a="ablauf" aria-label="Ablauf zeigen"><span class="t-ort-z1">${ort} <span class="t-ort-pfeil" aria-hidden="true"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg></span></span>${S.einst.zeitOben ? `<span class="t-uhr">${trainingsZeit()}</span>` : ''}</button>
       <button class="t-x t-stift" type="button" data-a="notiz" aria-label="Frage oder Notiz">${svg('<path d="M4 20h4L19 9l-4-4L4 16Z"/><path d="M13.5 6.5l4 4"/>', 1.9)}</button>
       ${L.hatVideo ? `<button class="t-x t-laut" type="button" data-a="laut" aria-label="Videoton"></button>` : ''}
     </div>
@@ -1311,7 +1440,9 @@ function ablaufSheet(plan) {
     if (zeilen) html += `<section class="ab-gruppe"><div class="ab-block">${esc(b.name)}</div>${zeilen}</section>`;
   });
   html += `</div><p class="form-hinweis">${akt >= 0 ? 'Antippen: dort weitermachen.' : 'Antippen: Training startet bei dieser Übung.'}</p>`;
+  if (akt < 0) html = `<button class="btn-secondary d-start" type="button" id="d-start">${ICON.play}Durchsehen · alle Übungen ohne Uhr</button>` + html;
   sheet(L && L.plan === plan ? 'Ablauf' : plan.name, html);
+  if (akt < 0) $('#d-start').onclick = () => { sheetZu(); durchsichtStart(plan.id); };
   $('#sheet-body .ablauf').onclick = e => {
     const d = e.target.closest('[data-spring]'); if (!d) return;
     const ziel = +d.dataset.spring;
@@ -1319,6 +1450,146 @@ function ablaufSheet(plan) {
     if (!L || L.plan !== plan) { audioAn(); trainingStart(plan.id, ziel); return; }
     springeZu(ziel);
   };
+}
+
+// ── Durchsehen: das ganze Training ohne Uhr · nur Videos und Infofeld ──
+// Videos laufen nacheinander, danach die nächste Übung. Wischen oder ‹ › springt, Antippen hält an.
+let D = null;
+function durchsichtStart(planId) {
+  const plan = S.plaene.find(p => p.id === planId); if (!plan) return;
+  const ues = planUebungen(plan); if (!ues.length) return;
+  const el = document.createElement('div');
+  el.id = 'durchsicht'; el.className = 'training durchsicht ph-bereit';
+  document.body.appendChild(el);
+  const v = document.createElement('video');
+  v.className = 't-video'; v.playsInline = true; v.preload = 'auto';
+  v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+  D = { plan, ues, i: 0, clip: 0, urls: {}, video: v, el, halt: false, timer: null };
+  v.addEventListener('timeupdate', () => { const c = D && durchsichtClips()[D.clip]; if (c && c.ende != null && v.currentTime >= c.ende - 0.05) durchsichtClipEnde(); });
+  v.addEventListener('ended', () => durchsichtClipEnde());
+  v.addEventListener('loadedmetadata', () => { const c = D && durchsichtClips()[D.clip]; if (c?.start) v.currentTime = c.start; durchsichtDrehen(); });
+  el.addEventListener('click', e => {
+    const a = e.target.closest('[data-d]')?.dataset.d;
+    if (a === 'zu') durchsichtZu();
+    else if (a === 'vor') durchsichtZeige(D.i + 1);
+    else if (a === 'zurueck') durchsichtZeige(Math.max(0, D.i - 1));
+    else if (a === 'halt') durchsichtHalt(!D.halt);
+    else if (a === 'training') { const id = D.plan.id; durchsichtZu(); audioAn(); trainingStart(id); }
+    else if (a === 'nochmal') durchsichtZeige(0);
+    else if (e.target.closest('.t-karte') && !D.ende) durchsichtHalt(!D.halt);
+  });
+  let x0 = null, y0 = 0;
+  el.addEventListener('touchstart', e => { if (e.touches.length === 1) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; } }, { passive: true });
+  el.addEventListener('touchend', e => {
+    if (x0 == null || !D || D.ende) return;
+    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null;
+    if (Math.abs(dx) > 70 && Math.abs(dy) < 60) durchsichtZeige(Math.max(0, D.i + (dx < 0 ? 1 : -1)));
+  }, { passive: true });
+  document.documentElement.classList.add('im-training');
+  audioAn(); wachHalten();
+  durchsichtZeige(0);
+}
+const durchsichtClips = () => clipsVon(D.ues[D.i].ue).filter(c => D.urls[c.id] && D.urls[c.id] !== 'fehlt');
+async function durchsichtZeige(i) {
+  if (!D) return;
+  clearTimeout(D.timer);
+  if (i >= D.ues.length) { durchsichtEnde(); return; }
+  D.i = i; D.clip = 0; D.halt = false; D.ende = false;
+  const x = D.ues[i];
+  const fehlen = clipsVon(x.ue).filter(c => !(c.id in D.urls));
+  if (fehlen.length) {
+    durchsichtRender(true);
+    for (const c of fehlen) { const b = await videoLaden(c.id); if (!D) return; D.urls[c.id] = b ? URL.createObjectURL(b) : 'fehlt'; }
+    if (D.i !== i) return;
+  }
+  durchsichtRender(false);
+}
+function durchsichtRender(laedt) {
+  const x = D.ues[D.i], liste = laedt ? [] : durchsichtClips(), imBlock = D.ues.filter(u => u.b === x.b);
+  const w = x.w, werte = werteKurz(w) + (x.ue.kg != null ? ' · ' + kgText(x.ue) : '');
+  const mitVideo = liste.length > 0;
+  D.el.className = `training durchsicht ph-bereit${D.halt ? ' halt' : ''}`;
+  D.el.innerHTML = `
+    <div class="t-oben">
+      <button class="t-x" type="button" data-d="zu" aria-label="Durchsicht beenden">✕</button>
+      <div class="t-ort"><span class="t-ort-z1"><b>${esc(x.b.name)}</b><span class="t-ort-zahl">${imBlock.indexOf(x) + 1} / ${imBlock.length}</span></span><span class="t-uhr">Durchsehen · ohne Uhr</span></div>
+      <span class="t-platz"></span>
+    </div>
+    <div class="t-mitte">
+      <div class="t-karte" role="group" aria-label="Übung">
+        <div class="t-seite d-seite${mitVideo ? ' mit-video' : ''}">
+          ${mitVideo ? `<div class="t-video-slot">${liste.length > 1 ? `<div class="t-vpunkte" aria-hidden="true">${liste.map((_, n) => `<span${n === 0 ? ' class="an"' : ''}></span>`).join('')}</div>` : ''}<div class="t-drehen" aria-hidden="true">${ICON_DREHEN}<span>Handy drehen</span></div></div>` : ''}
+          <div class="${mitVideo ? 't-video-leiste d-leiste' : 'd-info'}">
+            <div class="t-vtext">
+              <div class="t-zeile"><b>Übung ${D.i + 1} von ${D.ues.length}</b>${D.halt ? ' · angehalten' : ''}</div>
+              <div class="${mitVideo ? 't-vname' : 't-name'}">${esc(x.ue.name)}</div>
+              <div class="d-werte">${esc(werte)}</div>
+              ${x.ue.hinweis ? `<div class="t-hinweis">${esc(x.ue.hinweis)}</div>` : ''}
+              ${laedt ? '<div class="t-gleich">Video wird geladen …</div>' : !mitVideo ? '<div class="t-gleich">Kein Video · weiter in ein paar Sekunden</div>' : ''}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="t-unten">
+      <button class="t-knopf" type="button" data-d="zurueck" aria-label="Vorige Übung">${ICON.zurueck}</button>
+      <button class="t-knopf gross" type="button" data-d="halt" aria-label="${D.halt ? 'Weiter' : 'Anhalten'}">${D.halt ? ICON.play : ICON.pause}</button>
+      <button class="t-knopf" type="button" data-d="vor" aria-label="Nächste Übung">${ICON.vor}</button>
+    </div>`;
+  const v = D.video;
+  if (laedt) { v.pause(); return; }
+  if (mitVideo) { $('#durchsicht .t-video-slot').prepend(v); durchsichtClip(0); }
+  else { v.pause(); v.remove(); if (!D.halt) D.timer = setTimeout(() => durchsichtZeige(D.i + 1), 6000); }
+}
+function durchsichtClip(n) {
+  const liste = durchsichtClips(), c = liste[n], v = D.video; if (!c) return;
+  D.clip = n;
+  if (v.getAttribute('src') === D.urls[c.id]) { if (v.readyState > 0) v.currentTime = c.start || 0; }
+  else v.src = D.urls[c.id];
+  v.muted = S.einst.videoTon === 'aus';
+  $$('#durchsicht .t-vpunkte span').forEach((s, k) => s.classList.toggle('an', k === n));
+  if (!D.halt) v.play()?.catch(() => { v.muted = true; v.play()?.catch(() => {}); });
+  durchsichtDrehen();
+}
+function durchsichtClipEnde() {
+  if (!D || D.ende || D.wechsel) return;
+  D.wechsel = true; setTimeout(() => { if (D) D.wechsel = false; }, 300);
+  const liste = durchsichtClips();
+  if (D.clip + 1 < liste.length) durchsichtClip(D.clip + 1);
+  else durchsichtZeige(D.i + 1);
+}
+function durchsichtDrehen() {
+  const v = D?.video, slot = v?.parentNode; if (!slot?.classList?.contains('t-video-slot')) return;
+  const w = v.videoWidth, h = v.videoHeight, quer = innerWidth > innerHeight;
+  slot.classList.toggle('drehen', !!w && !!h && ((w > h * 1.1 && !quer) || (h > w * 1.1 && quer)));
+}
+window.addEventListener('resize', () => setTimeout(() => { if (D) durchsichtDrehen(); }, 80));
+function durchsichtHalt(an) {
+  if (!D || D.ende) return;
+  D.halt = an;
+  clearTimeout(D.timer);
+  const v = D.video, mitVideo = v.isConnected;
+  if (mitVideo) { if (an) v.pause(); else v.play()?.catch(() => {}); }
+  else if (!an) D.timer = setTimeout(() => durchsichtZeige(D.i + 1), 6000);
+  D.el.classList.toggle('halt', an);
+  const k = $('#durchsicht [data-d="halt"]'); if (k) { k.innerHTML = an ? ICON.play : ICON.pause; k.setAttribute('aria-label', an ? 'Weiter' : 'Anhalten'); }
+  const z = $('#durchsicht .t-zeile'); if (z) z.innerHTML = `<b>Übung ${D.i + 1} von ${D.ues.length}</b>${an ? ' · angehalten' : ''}`;
+}
+function durchsichtEnde() {
+  D.ende = true; clearTimeout(D.timer); D.video.pause(); D.video.remove();
+  D.el.className = 'training durchsicht ph-bereit';
+  D.el.innerHTML = `<div class="t-ende"><h2>Durchsicht beendet</h2><p>${esc(D.plan.name)} · ${D.ues.length} ${D.ues.length === 1 ? 'Übung' : 'Übungen'}</p>
+    <button class="btn-primary" type="button" data-d="training">Training starten</button>
+    <button class="btn-leise" type="button" data-d="nochmal">Noch einmal ansehen</button>
+    <button class="btn-leise" type="button" data-d="zu">Schließen</button></div>`;
+}
+function durchsichtZu() {
+  if (!D) return;
+  clearTimeout(D.timer);
+  try { D.video.pause(); D.video.removeAttribute('src'); D.video.load(); } catch {}
+  Object.values(D.urls).forEach(u => { if (u !== 'fehlt') URL.revokeObjectURL(u); });
+  D.el.remove(); D = null;
+  if (!L) { document.documentElement.classList.remove('im-training'); wachLoslassen(); }
 }
 // Stift ✎ im Training: Frage oder Notiz zur Übung, landet als neue Zeile unten auf der Startseite
 function trainingsNotiz() {

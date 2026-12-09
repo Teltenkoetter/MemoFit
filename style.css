@@ -668,3 +668,33 @@ button.t-ort { background: none; border: 0; cursor: pointer; font-family: inheri
 .t-video-slot.drehen .t-drehen { display: flex; }
 
 .start-notiz .sn-kopf { font-size: 0.72rem; font-weight: 700; color: var(--hint); text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 0.3rem; }
+
+/* ── v21: Trainingszeit, Durchsehen, ZIP ─────────────── */
+button.t-ort { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; padding: 0.15rem 0.2rem; }
+.t-ort-z1 { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-uhr { display: block; font-size: 0.74rem; color: var(--hint); font-variant-numeric: tabular-nums; letter-spacing: 0.4px; margin-top: 0.1rem; }
+#durchsicht .t-ort { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; }
+
+.d-start { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; width: 100%; margin-bottom: 1.2rem; }
+.d-start svg { width: 15px; height: 15px; }
+.durchsicht .t-karte { cursor: pointer; }
+.d-seite { justify-content: center; }
+.d-seite.mit-video { padding: 0; justify-content: flex-end; gap: 0; }
+.d-seite .t-video-slot .t-video { object-fit: cover; }
+.d-leiste { flex-direction: column; align-items: stretch; }
+.d-werte { font-size: 0.9rem; color: var(--text); margin-top: 0.15rem; }
+.d-leiste .t-hinweis { color: var(--text-dim); max-width: none; margin-top: 0.15rem; font-size: 0.88rem; }
+.d-info { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 1rem; }
+.d-info .t-vtext { display: flex; flex-direction: column; align-items: center; gap: 0.45rem; }
+.durchsicht.halt .t-video { opacity: 0.85; }
+.durchsicht .t-ende .btn-leise { max-width: 320px; width: 100%; }
+@media (orientation: landscape) and (max-height: 560px) {
+  .durchsicht .t-seite.d-seite { display: flex; padding: 0; }
+  .durchsicht .d-info { padding: 1rem 1.6rem; }
+}
+
+.zip-liste { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 0.8rem; }
+.zip-zeile { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; padding: 0.7rem 0.8rem; border: 1px solid var(--border); border-radius: 12px; }
+.zip-zeile .nm { font-size: 0.82rem; font-weight: 600; word-break: break-all; }
+.zip-zeile .info { font-size: 0.75rem; color: var(--hint); margin-top: 0.15rem; }
+.zip-knoepfe { display: flex; gap: 0.4rem; flex: 0 0 auto; }
