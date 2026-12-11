@@ -504,7 +504,7 @@ function uebungSheet(bi, ii, bibId = null) {
   const vlAus = liste => {
     vlFrei();
     vl = (liste || []).map(c => ({ ...c }));
-    offen = vl.length ? 0 : -1; probe = false;
+    offen = vl.length === 1 ? 0 : -1; probe = false;   // mehrere: erst die Übersicht
     vl.forEach(clipLaden); videoBereich();
   };
   async function clipLaden(c) {
@@ -526,8 +526,8 @@ function uebungSheet(bi, ii, bibId = null) {
   function clipOffen(vs, i) {
     const mehr = vl.length > 1;
     const box = mehr ? 'v-clip offen' : 'v-clip offen einzeln';
-    const kopf = mehr ? `<div class="v-kopf"><span class="v-nr">${i + 1}</span>Video ${i + 1} von ${vl.length}</div>` : '';
-    const ordnen = mehr && i > 0 ? `<button class="btn-klein" type="button" data-v="hoch">nach vorn</button>` : '';
+    const kopf = mehr ? `<div class="v-kopf"><span class="v-nr">${i + 1}</span><button class="v-kt" type="button" data-v="zu" aria-label="Zuklappen">Video ${i + 1} von ${vl.length} <span class="v-zu">zuklappen</span></button>${vOrdnen(i)}</div>` : '';
+    const ordnen = '';
     if (vs.fehlt) return `<div class="${box}">${kopf}<p class="card-text">Das Video ist nicht auf diesem Gerät, etwa nach dem Laden einer Sicherung${vs.name ? ` (${esc(vs.name)})` : ''}. Bitte neu wählen. Der Ausschnitt bleibt erhalten.</p>
       <div class="chip-reihe links"><button class="btn-klein" type="button" data-v="waehlen">Video wählen</button>${ordnen}<button class="btn-klein" type="button" data-v="weg">Video entfernen</button></div></div>`;
     if (!vs.url) return `<div class="${box}">${kopf}<p class="form-hinweis">Video wird geladen …</p></div>`;
@@ -545,9 +545,14 @@ function uebungSheet(bi, ii, bibId = null) {
         <button class="btn-klein" type="button" data-v="weg">entfernen</button>
       </div></div>`;
   }
+  // Pfeile zum Umsortieren, in jeder Zeile sichtbar
+  const vOrdnen = i => vl.length > 1 ? `<span class="v-ordnen">
+      <button class="v-pfeil" type="button" data-v="hoch" data-i="${i}" aria-label="Video ${i + 1} nach vorn"${i === 0 ? ' disabled' : ''}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10l4-4 4 4"/></svg></button>
+      <button class="v-pfeil" type="button" data-v="runter" data-i="${i}" aria-label="Video ${i + 1} nach hinten"${i === vl.length - 1 ? ' disabled' : ''}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg></button></span>` : '';
   function clipZu(c, i) {
     const info = c.fehlt ? 'fehlt auf diesem Gerät · neu wählen' : clipInfo(c) || (c.url || c.neu ? 'Ausschnitt festlegen' : 'wird geladen …');
-    return `<button class="v-clip v-zeile" type="button" data-v="oeffnen" data-i="${i}"><span class="v-nr">${i + 1}</span><span class="v-zt"><span class="v-zn">Video ${i + 1}</span><span class="v-zi${c.fehlt ? ' warm' : ''}">${esc(info)}</span></span><span class="pfeil">›</span></button>`;
+    const bild = c.url ? `<video class="v-mini" src="${c.url}#t=${((c.start || 0) + 0.1).toFixed(1)}" muted playsinline preload="metadata" aria-hidden="true"></video>` : `<span class="v-mini leer">${i + 1}</span>`;
+    return `<div class="v-clip v-zeile"><button class="v-auf" type="button" data-v="oeffnen" data-i="${i}">${bild}<span class="v-zt"><span class="v-zn">Video ${i + 1}${c.name ? ` <span class="v-datei">${esc(c.name)}</span>` : ''}</span><span class="v-zi${c.fehlt ? ' warm' : ''}">${esc(info)}</span></span></button>${vOrdnen(i)}</div>`;
   }
   function videoBereich() {
     const el = $('#u-video'); if (!el) return;
@@ -558,7 +563,7 @@ function uebungSheet(bi, ii, bibId = null) {
     }
     el.innerHTML = vl.map((c, i) => i === offen ? clipOffen(c, i) : clipZu(c, i)).join('')
       + `<button class="btn-klein v-dazu" type="button" data-v="dazu">+ weiteres Video</button>
-      <p class="form-hinweis">${vl.length > 1 ? 'Im Training laufen die Videos nacheinander im Loop, jedes mit seinem Ausschnitt.' : 'Video bis zur Stelle abspielen und „hier“ tippen. Im Training läuft nur der Ausschnitt, im Loop.'}</p>`;
+      <p class="form-hinweis">${vl.length > 1 ? 'Im Training laufen die Videos in dieser Reihenfolge nacheinander im Loop, jedes mit seinem Ausschnitt. Mit den Pfeilen umsortieren, antippen zum Bearbeiten.' : 'Video bis zur Stelle abspielen und „hier“ tippen. Im Training läuft nur der Ausschnitt, im Loop.'}</p>`;
     const v = $('#u-vid'), vs = vl[offen];
     if (!v) return;
     v.addEventListener('loadedmetadata', () => { if (Number.isFinite(v.duration)) vs.dauer = Math.round(v.duration * 10) / 10; if (vs.start) v.currentTime = vs.start; vInfo(); });
@@ -576,9 +581,16 @@ function uebungSheet(bi, ii, bibId = null) {
       $('#u-datei').click(); return;
     }
     if (a === 'oeffnen') { offen = +knopf.dataset.i; probe = false; videoBereich(); return; }
+    if (a === 'zu') { offen = -1; probe = false; videoBereich(); return; }
+    if (a === 'hoch' || a === 'runter') {
+      const i = +knopf.dataset.i, j = a === 'hoch' ? i - 1 : i + 1;
+      if (j < 0 || j >= vl.length) return;
+      const auf = vl[offen];
+      [vl[i], vl[j]] = [vl[j], vl[i]];
+      offen = vl.indexOf(auf); probe = false; videoBereich(); return;
+    }
     if (!vs) return;
-    if (a === 'weg') { if (vs.url) URL.revokeObjectURL(vs.url); vl.splice(offen, 1); offen = Math.min(offen, vl.length - 1); probe = false; videoBereich(); }
-    if (a === 'hoch' && offen > 0) { [vl[offen - 1], vl[offen]] = [vl[offen], vl[offen - 1]]; offen--; videoBereich(); }
+    if (a === 'weg') { if (vs.url) URL.revokeObjectURL(vs.url); vl.splice(offen, 1); offen = vl.length === 1 ? 0 : -1; probe = false; videoBereich(); }
     if (a === 'ganz') { vs.start = 0; vs.ende = null; videoBereich(); }
     if (a === 'start' && v) { vs.start = Math.round(v.currentTime * 10) / 10; if (vs.ende != null && vs.ende <= vs.start) vs.ende = null; $('#v-start').value = zeitFmt(vs.start); $('#v-ende').value = zeitFmt(vs.ende); vInfo(); }
     if (a === 'ende' && v) { const t = Math.round(v.currentTime * 10) / 10; if (t > (vs.start || 0) + 0.5) { vs.ende = t; probe = false; v.pause(); $('#v-ende').value = zeitFmt(t); vInfo(); } else toast('Das Ende muss nach dem Start liegen'); }
