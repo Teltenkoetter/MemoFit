@@ -753,9 +753,16 @@ async function zipLesen(file) {
 const VIDEO_ENDUNG = { 'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/x-m4v': 'm4v' };
 const ENDUNG_TYP = { mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', m4v: 'video/x-m4v' };
 const heute = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-async function exportMitVideos() {
-  const ids = [...new Set(Object.values(S.uebungen).flatMap(clipsVon).map(c => c.id))];
-  sheet('Sicherung mit Videos', '<p class="card-text" id="zip-stand">Videos werden gesammelt …</p>');
+function herunterladen(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+// Ganze Sicherung mit Videos (ohne Argument) oder ein einzelner Plan (planExport)
+async function exportMitVideos(plan = null) {
+  const titel = plan ? 'Plan mit Videos' : 'Sicherung mit Videos';
+  const daten = plan || { app: 'MemoFit', ...kopie(S) };
+  const ids = [...new Set(Object.values(daten.uebungen).flatMap(clipsVon).map(c => c.id))];
+  sheet(titel, '<p class="card-text" id="zip-stand">Videos werden gesammelt …</p>');
   const videos = [];
   for (const id of ids) { const b = await videoLaden(id); if (b) videos.push({ id, blob: b }); }
   const GRENZE = 300 * 1048576, gruppen = [[]];
@@ -764,31 +771,85 @@ async function exportMitVideos() {
     if (summe + v.blob.size > GRENZE && gruppen[gruppen.length - 1].length) { gruppen.push([]); summe = 0; }
     gruppen[gruppen.length - 1].push(v); summe += v.blob.size;
   }
-  const json = new Blob([JSON.stringify({ app: 'MemoFit', ...kopie(S) }, null, 1)], { type: 'application/json' });
+  const json = new Blob([JSON.stringify(daten, null, 1)], { type: 'application/json' });
+  const basis = plan ? `memofit-plan-${dateiName(plan.plaene[0].name)}-${heute()}` : `memofit-mit-videos-${heute()}`;
   const dateien = [];
   for (let t = 0; t < gruppen.length; t++) {
     const stand = $('#zip-stand'); if (stand) stand.textContent = `Datei ${t + 1} von ${gruppen.length} wird erstellt …`;
-    const zip = await zipBauen([{ name: 'memofit.json', blob: json },
+    const zip = await zipBauen([{ name: plan ? 'memofit-plan.json' : 'memofit.json', blob: json },
       ...gruppen[t].map(v => ({ name: `videos/${v.id}.${VIDEO_ENDUNG[v.blob.type] || 'mp4'}`, blob: v.blob }))]);
-    const name = `memofit-mit-videos-${heute()}${gruppen.length > 1 ? `-teil-${t + 1}-von-${gruppen.length}` : ''}.zip`;
+    const name = `${basis}${gruppen.length > 1 ? `-teil-${t + 1}-von-${gruppen.length}` : ''}.zip`;
     dateien.push(new File([zip], name, { type: 'application/zip' }));
   }
   if ($('#sheet').classList.contains('hidden')) return;   // inzwischen geschlossen
   const teilen = f => navigator.canShare?.({ files: [f] });
-  sheet('Sicherung mit Videos', `
-    <p class="card-text">${videos.length} ${videos.length === 1 ? 'Video' : 'Videos'}, dazu Pläne, Übungen, Ausschnitte und Notizen.${dateien.length > 1 ? ` Aufgeteilt in ${dateien.length} Dateien, bitte alle sichern.` : ''}</p>
+  sheet(titel, `
+    <p class="card-text">${videos.length} ${videos.length === 1 ? 'Video' : 'Videos'}, dazu ${plan ? 'Blöcke, Übungen, Ausschnitte und Hinweise' : 'Pläne, Übungen, Ausschnitte und Notizen'}.${dateien.length > 1 ? ` Aufgeteilt in ${dateien.length} Dateien, bitte alle sichern.` : ''}</p>
     <div class="zip-liste">${dateien.map((f, i) => `<div class="zip-zeile"><div><div class="nm">${esc(f.name)}</div><div class="info">${mbText(f.size)}</div></div>
       <div class="zip-knoepfe">${teilen(f) ? `<button class="btn-klein" type="button" data-teilen="${i}">Teilen …</button>` : ''}<button class="btn-klein" type="button" data-laden="${i}">Speichern</button></div></div>`).join('')}</div>
-    <p class="form-hinweis">Teilen: „In Dateien sichern“ oder AirDrop auf den Mac. Laden: unter „Daten“ → „Sicherung laden …“, bei mehreren Teilen alle zusammen auswählen.</p>`);
+    <p class="form-hinweis">Teilen: „In Dateien sichern“ oder AirDrop auf den Mac. Laden: unter „Daten“ → „Sicherung laden …“, bei mehreren Teilen alle zusammen auswählen.${plan ? ' Der Plan kommt dann dazu, nichts wird ersetzt.' : ''}</p>`);
   $('#sheet-body .zip-liste').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.teilen != null) navigator.share({ files: [dateien[+b.dataset.teilen]] }).catch(() => {});
-    if (b.dataset.laden != null) {
-      const f = dateien[+b.dataset.laden], a = document.createElement('a');
-      a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    }
+    if (b.dataset.laden != null) { const f = dateien[+b.dataset.laden]; herunterladen(f, f.name); }
   };
+}
+// ── Einen Plan exportieren: Datei oder ZIP mit seinen Videos. Beim Laden kommt er dazu, nichts wird ersetzt. ──
+const dateiName = s => String(s || 'plan').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'plan';
+// planVersion statt version: ältere MemoFit-Versionen lehnen die Datei ab, statt damit alles zu ersetzen
+function planExport(p, mitKg) {
+  const uebungen = {};
+  p.bloecke.forEach(b => b.items.forEach(it => { const ue = S.uebungen[it.ue]; if (ue) uebungen[ue.id] = kopie(ue); }));
+  if (!mitKg) Object.values(uebungen).forEach(u => { u.kg = null; });
+  return { app: 'MemoFit', planVersion: 1, plaene: [kopie(p)], uebungen };
+}
+function planExportSheet(p) {
+  const clips = [...new Map(planUebungen(p).flatMap(x => clipsVon(x.ue)).map(c => [c.id, c])).values()];
+  const mb = clips.reduce((a, c) => a + (c.groesse || 0), 0);
+  const hatKg = planUebungen(p).some(x => x.ue.kg != null);
+  sheet('Plan exportieren', `
+    <p class="card-text">„${esc(p.name)}“ mit Blöcken, Übungen, Ausschnitten und Hinweisen. Beim Laden auf einem anderen Gerät kommt der Plan dazu, nichts wird ersetzt.</p>
+    ${hatKg ? `<label class="schalter-zeile"><input type="checkbox" id="pe-kg" checked><span>Mit meinen Gewichten<small>Zum Weitergeben an andere ausschalten</small></span></label>` : ''}
+    <div class="btn-reihe">
+      <button class="btn-secondary" id="pe-datei" type="button">Nur Plan (Datei)</button>
+      ${clips.length ? '<button class="btn-secondary" id="pe-zip" type="button">Mit Videos (ZIP)</button>' : ''}
+    </div>
+    <p class="form-hinweis">${clips.length ? `Mit Videos: ${clips.length} ${clips.length === 1 ? 'Video' : 'Videos'}${mb ? `, etwa ${mbText(mb)}` : ''}. Teilen per AirDrop oder „In Dateien sichern“.` : 'Dieser Plan hat keine Videos.'}</p>`);
+  const mitKg = () => $('#pe-kg') ? $('#pe-kg').checked : true;
+  $('#pe-datei').onclick = () => {
+    const blob = new Blob([JSON.stringify(planExport(p, mitKg()), null, 1)], { type: 'application/json' });
+    herunterladen(blob, `memofit-plan-${dateiName(p.name)}-${heute()}.json`);
+    sheetZu(); toast('Plan exportiert');
+  };
+  if ($('#pe-zip')) $('#pe-zip').onclick = () => exportMitVideos(planExport(p, mitKg()));
+}
+const istPlanDatei = d => d && d.planVersion === 1 && Array.isArray(d.plaene) && d.plaene.length && d.uebungen && typeof d.uebungen === 'object';
+// Plan hinzufügen: vorhandene Übungen (gleiche ID) werden benutzt, neue kommen in die Bibliothek
+function planLaden(d, videos = new Map()) {
+  const z = zustandAus({ plaene: d.plaene, uebungen: d.uebungen });
+  const p = z.plaene[0], neueUe = Object.keys(z.uebungen).filter(id => !S.uebungen[id]);
+  const vorhanden = Object.keys(z.uebungen).length - neueUe.length;
+  const vids = [...videos.keys()].filter(id => neueUe.some(u => clipsVon(z.uebungen[u]).some(c => c.id === id)));
+  const namen = new Set(S.plaene.map(x => x.name));
+  let name = p.name || 'Plan', n = 2;
+  while (namen.has(name)) name = `${p.name} (${n++})`;
+  const nUe = p.bloecke.reduce((a, b) => a + b.items.filter(i => z.uebungen[i.ue]).length, 0);
+  const text = `„${esc(name)}“ mit ${nUe === 1 ? '1 Übung' : nUe + ' Übungen'}${vids.length ? ` und ${vids.length} ${vids.length === 1 ? 'Video' : 'Videos'}` : ''}. Deine Pläne bleiben, wie sie sind.`
+    + (vorhanden ? ` ${vorhanden === 1 ? 'Eine Übung ist' : vorhanden + ' Übungen sind'} schon da und ${vorhanden === 1 ? 'wird' : 'werden'} mitbenutzt.` : '');
+  bestaetigen('Plan hinzufügen?', text, 'Hinzufügen', async () => {
+    if (vids.length) toast('Videos werden übernommen …');
+    for (const id of vids) { try { await videoSpeichern(id, videos.get(id)); } catch { toast('Video ließ sich nicht speichern. Speicher voll?'); return; } }
+    neueUe.forEach(id => { S.uebungen[id] = z.uebungen[id]; });
+    p.id = uid(); p.name = name;
+    p.bloecke.forEach(b => { b.id = uid(); b.items.forEach(i => { i.id = uid(); }); });
+    S.plaene.push(p); clipKeys = null; speichern(); zeige('plaene');
+    toast(`${name} hinzugefügt`, () => {
+      S.plaene = S.plaene.filter(x => x !== p);
+      const benutzt = new Set(S.plaene.flatMap(x => x.bloecke.flatMap(b => b.items.map(i => i.ue))));
+      neueUe.forEach(id => { if (!benutzt.has(id)) { clipsVon(S.uebungen[id]).forEach(c => videoEntsorgen(c.id)); delete S.uebungen[id]; } });
+      clipKeys = null; speichern(); zeige('plaene');
+    });
+  });
 }
 async function importZip(files) {
   let neu = null; const videos = new Map();
@@ -796,7 +857,7 @@ async function importZip(files) {
     for (const f of files) {
       for (const e of await zipLesen(f)) {
         if (e.meth !== 0) throw new Error('gepackt');
-        if (e.name === 'memofit.json') { if (!neu) neu = JSON.parse(await e.blob.text()); }
+        if (e.name === 'memofit.json' || e.name === 'memofit-plan.json') { if (!neu) neu = JSON.parse(await e.blob.text()); }
         else { const m = e.name.match(/^videos\/(.+)\.(\w+)$/); if (m) videos.set(m[1], new Blob([e.blob], { type: ENDUNG_TYP[m[2].toLowerCase()] || 'video/mp4' })); }
       }
     }
@@ -804,6 +865,7 @@ async function importZip(files) {
     toast(err.message === 'gepackt' ? 'Diese ZIP-Datei wurde neu gepackt. Bitte die Originaldatei von MemoFit nehmen.' : 'Diese Datei ist keine MemoFit-Sicherung');
     return;
   }
+  if (istPlanDatei(neu)) { planLaden(neu, videos); return; }
   if (!neu || neu.version !== 1 || !Array.isArray(neu.plaene)) { toast('Diese Datei ist keine MemoFit-Sicherung'); return; }
   bestaetigen('Sicherung mit Videos laden?', `${neu.plaene.length} ${neu.plaene.length === 1 ? 'Plan' : 'Pläne'} und ${videos.size} ${videos.size === 1 ? 'Video' : 'Videos'}. Das ersetzt Pläne und Übungen, die jetzt auf diesem Gerät sind.`, 'Laden', async () => {
     toast('Videos werden übernommen …');
@@ -852,8 +914,7 @@ function einstVerbinden() {
   $('#btn-export').onclick = () => {
     const tag = heute();
     const blob = new Blob([JSON.stringify({ app: 'MemoFit', ...kopie(S) }, null, 1)], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `memofit-sicherung-${tag}.json`;
-    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    herunterladen(blob, `memofit-sicherung-${tag}.json`);
     toast('Sicherung erstellt');
   };
   $('#btn-export-zip').onclick = () => exportMitVideos();
@@ -863,6 +924,7 @@ function einstVerbinden() {
     if (alle.some(x => /\.zip$/i.test(x.name) || x.type === 'application/zip')) { importZip(alle); return; }
     const f = alle[0];
     let neu = null; try { neu = JSON.parse(await f.text()); } catch {}
+    if (istPlanDatei(neu)) { planLaden(neu); return; }
     if (!neu || neu.version !== 1 || !Array.isArray(neu.plaene)) { toast('Diese Datei ist keine MemoFit-Sicherung'); return; }
     bestaetigen('Sicherung laden?', `${neu.plaene.length} ${neu.plaene.length === 1 ? 'Plan' : 'Pläne'}. Das ersetzt alles, was jetzt auf diesem Gerät ist.`, 'Laden', () => {
       S = zustandAus(neu); speichern(); zeige('start'); toast('Sicherung geladen');
@@ -1735,6 +1797,7 @@ function verbinden() {
     S.plaene.splice(S.plaene.indexOf(p) + 1, 0, k); aktPlanId = k.id;
     speichern(); renderPlan(); toast('Kopie angelegt');
   };
+  $('#plan-export').onclick = () => planExportSheet(aktPlan());
   // Ganzen Plan löschen: erst noch einmal fragen
   $('#plan-weg').onclick = () => {
     const p = aktPlan(), i = S.plaene.indexOf(p);

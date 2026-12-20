@@ -12,7 +12,7 @@
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="icon" type="image/svg+xml" href="icon.svg">
   <title>MemoFit</title>
-  <link rel="stylesheet" href="style.css?v=23">
+  <link rel="stylesheet" href="style.css?v=24">
 </head>
 <body>
 
@@ -77,6 +77,7 @@
         <div class="chip-reihe links">
           <button class="btn-klein" id="plan-sort" type="button">Reihenfolge</button>
           <button class="btn-klein" id="plan-kopie" type="button">Kopieren</button>
+          <button class="btn-klein" id="plan-export" type="button">Exportieren …</button>
           <button class="btn-klein" id="plan-weg" type="button">Plan löschen …</button>
         </div>
       </div>
@@ -173,7 +174,7 @@
 
       <div class="card">
         <div class="card-header"><h2>Daten</h2></div>
-        <p class="card-text">Alles bleibt auf diesem Gerät. Nichts wird übertragen. Mit einer Sicherungsdatei nimmst du Pläne und Gewichte auf ein anderes Gerät mit. „Mit Videos“ packt zusätzlich alle Videos in eine ZIP-Datei, große Sammlungen in mehrere Teile.</p>
+        <p class="card-text">Alles bleibt auf diesem Gerät. Nichts wird übertragen. Mit einer Sicherungsdatei nimmst du Pläne und Gewichte auf ein anderes Gerät mit. „Mit Videos“ packt zusätzlich alle Videos in eine ZIP-Datei, große Sammlungen in mehrere Teile. Einen einzelnen Plan exportierst du im Plan unter „Exportieren …“.</p>
         <div class="btn-reihe">
           <button class="btn-secondary" id="btn-export" type="button">Daten sichern (Datei)</button>
           <button class="btn-secondary" id="btn-export-zip" type="button">Sichern mit Videos (ZIP)</button>
@@ -297,7 +298,8 @@
           <div class="hz-liste">
             <div class="hz"><span class="hz-i" data-i="geraet"></span><div class="hz-t"><strong>Nur auf diesem Gerät</strong> — nichts wird übertragen</div></div>
             <div class="hz"><span class="hz-i" data-i="sichern"></span><div class="hz-t"><strong>Daten sichern</strong> — kleine Datei mit Plänen, Gewichten und Notizen, ohne Videos · „Sichern mit Videos“: ZIP mit allem, große Sammlungen in Teilen bis etwa 300 MB · Teilen: „In Dateien sichern“ oder AirDrop · Laden: „Sicherung laden …“, bei Teilen alle zusammen auswählen</div></div>
-            <div class="hz"><span class="hz-i" data-i="laden"></span><div class="hz-t"><strong>Sicherung laden</strong> — Umzug auf ein anderes Gerät</div></div>
+            <div class="hz"><span class="hz-i" data-i="laden"></span><div class="hz-t"><strong>Sicherung laden</strong> — Umzug auf ein anderes Gerät · ersetzt alles auf diesem Gerät</div></div>
+            <div class="hz"><span class="hz-i" data-i="sichern"></span><div class="hz-t"><strong>Plan exportieren</strong> — im Plan „Exportieren …“ · nur als Datei oder mit Videos (ZIP) · Gewichte abschaltbar, zum Weitergeben an andere · Laden über „Sicherung laden …“: Der Plan kommt dazu, nichts wird ersetzt</div></div>
           </div>
         </div>
         <div class="modal-divider"></div>
@@ -321,6 +323,6 @@
 
   <div id="toast" class="toast hidden" role="status" aria-live="polite"><span id="toast-text"></span><button id="toast-btn" type="button" class="hidden">Rückgängig</button></div>
 
-  <script src="app.js?v=23"></script>
+  <script src="app.js?v=24"></script>
 </body>
 </html>
