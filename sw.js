@@ -1,4 +1,4 @@
-const CACHE = 'memofit-v24';
+const CACHE = 'memofit-v25';
 const SHELL = ['./', './index.html', './style.css?v=23', './app.js?v=23', './manifest.json', './impressum.html', './icon.svg', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png', './fonts/InstrumentSerif-italic-latin-ext.woff2', './fonts/InstrumentSerif-italic-latin.woff2', './fonts/InstrumentSerif-normal-latin-ext.woff2', './fonts/InstrumentSerif-normal-latin.woff2', './fonts/Inter-normal-latin-ext.woff2', './fonts/Inter-normal-latin.woff2'];
 
 self.addEventListener('install', e => {

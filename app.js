@@ -787,7 +787,7 @@ async function exportMitVideos(plan = null) {
     <p class="card-text">${videos.length} ${videos.length === 1 ? 'Video' : 'Videos'}, dazu ${plan ? 'Blöcke, Übungen, Ausschnitte und Hinweise' : 'Pläne, Übungen, Ausschnitte und Notizen'}.${dateien.length > 1 ? ` Aufgeteilt in ${dateien.length} Dateien, bitte alle sichern.` : ''}</p>
     <div class="zip-liste">${dateien.map((f, i) => `<div class="zip-zeile"><div><div class="nm">${esc(f.name)}</div><div class="info">${mbText(f.size)}</div></div>
       <div class="zip-knoepfe">${teilen(f) ? `<button class="btn-klein" type="button" data-teilen="${i}">Teilen …</button>` : ''}<button class="btn-klein" type="button" data-laden="${i}">Speichern</button></div></div>`).join('')}</div>
-    <p class="form-hinweis">Teilen: „In Dateien sichern“ oder AirDrop auf den Mac. Laden: unter „Daten“ → „Sicherung laden …“, bei mehreren Teilen alle zusammen auswählen.${plan ? ' Der Plan kommt dann dazu, nichts wird ersetzt.' : ''}</p>`);
+    <p class="form-hinweis">Teilen: „In Dateien sichern“ oder AirDrop auf den Mac. Laden: unter „Daten“ → „Sicherung laden …“, mehrere Teile zusammen auswählen oder nacheinander laden.${plan ? ' Der Plan kommt dann dazu, nichts wird ersetzt.' : ''}</p>`);
   $('#sheet-body .zip-liste').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.teilen != null) navigator.share({ files: [dateien[+b.dataset.teilen]] }).catch(() => {});
@@ -824,40 +824,93 @@ function planExportSheet(p) {
   if ($('#pe-zip')) $('#pe-zip').onclick = () => exportMitVideos(planExport(p, mitKg()));
 }
 const istPlanDatei = d => d && d.planVersion === 1 && Array.isArray(d.plaene) && d.plaene.length && d.uebungen && typeof d.uebungen === 'object';
-// Plan hinzufügen: vorhandene Übungen (gleiche ID) werden benutzt, neue kommen in die Bibliothek
-function planLaden(d, videos = new Map()) {
-  const z = zustandAus({ plaene: d.plaene, uebungen: d.uebungen });
-  const p = z.plaene[0], neueUe = Object.keys(z.uebungen).filter(id => !S.uebungen[id]);
-  const vorhanden = Object.keys(z.uebungen).length - neueUe.length;
-  const vids = [...videos.keys()].filter(id => neueUe.some(u => clipsVon(z.uebungen[u]).some(c => c.id === id)));
-  const namen = new Set(S.plaene.map(x => x.name));
-  let name = p.name || 'Plan', n = 2;
-  while (namen.has(name)) name = `${p.name} (${n++})`;
+const vAnz = n => n === 1 ? '1 Video' : `${n} Videos`;
+// Videos aus der ZIP-Datei speichern, eines nach dem anderen. Erst ganz einlesen: ein Verweis auf die
+// ausgewählte Datei könnte später nicht mehr lesbar sein. Danach prüfen, ob es wirklich angekommen ist.
+async function videosUebernehmen(videos) {
+  let n = 0;
+  sheet('Videos werden übernommen', '<p class="card-text" id="vu-stand"></p><p class="form-hinweis">Bitte MemoFit so lange offen lassen.</p>');
+  try {
+    for (const [id, blob] of videos) {
+      const el = $('#vu-stand'); if (el) el.textContent = `Video ${++n} von ${videos.length} …`;
+      await videoSpeichern(id, new Blob([await blob.arrayBuffer()], { type: blob.type }));
+      if ((await videoLaden(id))?.size !== blob.size) throw new Error('unvollständig');
+    }
+    return true;
+  } catch {
+    sheet('Videos nicht vollständig', '<p class="card-text">Ein Video ließ sich nicht speichern. Vielleicht ist der Speicher voll. Schaffe etwas Platz und lade die Datei noch einmal.</p>');
+    return false;
+  } finally { clipKeys = null; }
+}
+// Dieselben Übungen in derselben Reihenfolge: dann ist es derselbe Plan (etwa der zweite Teil einer ZIP-Sicherung)
+const planFolge = p => p.bloecke.map(b => b.items.map(i => i.ue).join(',')).join('|');
+// Plan laden: vorhandene Übungen (gleiche ID) werden benutzt, neue kommen in die Bibliothek.
+// Ist der Plan schon da, werden nur seine Videos ergänzt.
+async function planLaden(d, videos = new Map()) {
+  const z = zustandAus({ plaene: d.plaene, uebungen: d.uebungen }), p = z.plaene[0];
+  const da = new Set(await videoSchluessel());
+  const neueUe = Object.keys(z.uebungen).filter(id => !S.uebungen[id]);
+  // Vorhandene Übung ohne abspielbares Video: die Videos aus der Datei übernehmen. Eigene Videos bleiben.
+  const clipsNeu = Object.keys(z.uebungen).filter(id => {
+    const hier = clipsVon(S.uebungen[id]), dort = clipsVon(z.uebungen[id]);
+    return S.uebungen[id] && dort.length && !hier.some(c => da.has(c.id) || dort.some(x => x.id === c.id));
+  });
+  const gebraucht = new Set(Object.keys(z.uebungen).flatMap(id => clipsVon(S.uebungen[id] && !clipsNeu.includes(id) ? S.uebungen[id] : z.uebungen[id])).map(c => c.id));
+  const vids = [...videos].filter(([id]) => gebraucht.has(id));
   const nUe = p.bloecke.reduce((a, b) => a + b.items.filter(i => z.uebungen[i.ue]).length, 0);
-  const text = `„${esc(name)}“ mit ${nUe === 1 ? '1 Übung' : nUe + ' Übungen'}${vids.length ? ` und ${vids.length} ${vids.length === 1 ? 'Video' : 'Videos'}` : ''}. Deine Pläne bleiben, wie sie sind.`
-    + (vorhanden ? ` ${vorhanden === 1 ? 'Eine Übung ist' : vorhanden + ' Übungen sind'} schon da und ${vorhanden === 1 ? 'wird' : 'werden'} mitbenutzt.` : '');
-  bestaetigen('Plan hinzufügen?', text, 'Hinzufügen', async () => {
-    if (vids.length) toast('Videos werden übernommen …');
-    for (const id of vids) { try { await videoSpeichern(id, videos.get(id)); } catch { toast('Video ließ sich nicht speichern. Speicher voll?'); return; } }
+  const schonDa = nUe ? S.plaene.find(x => planFolge(x) === planFolge(p)) : null;
+
+  const uebernehmen = async plan => {
+    if (vids.length && !await videosUebernehmen(vids)) return;
     neueUe.forEach(id => { S.uebungen[id] = z.uebungen[id]; });
-    p.id = uid(); p.name = name;
-    p.bloecke.forEach(b => { b.id = uid(); b.items.forEach(i => { i.id = uid(); }); });
-    S.plaene.push(p); clipKeys = null; speichern(); zeige('plaene');
-    toast(`${name} hinzugefügt`, () => {
-      S.plaene = S.plaene.filter(x => x !== p);
+    clipsNeu.forEach(id => { S.uebungen[id].videos = z.uebungen[id].videos; });
+    if (!schonDa || plan !== schonDa) S.plaene.push(plan);
+    sheetZu(); speichern(); zeige('plaene');
+    const jetzt = new Set(await videoSchluessel()), fehlt = [...gebraucht].filter(id => !jetzt.has(id)).length;
+    if (vids.length && fehlt) {
+      sheet('Es fehlen noch Videos', `
+        <p class="card-text">„${esc(plan.name)}“ ist da, ${vAnz(vids.length)} ${vids.length === 1 ? 'ist' : 'sind'} übernommen. ${fehlt === 1 ? 'Ein Video fehlt' : fehlt + ' Videos fehlen'} noch. Besteht der Export aus mehreren Teilen, lade jetzt den nächsten.</p>
+        <div class="btn-reihe"><button class="btn-primary" id="pl-weiter" type="button">Nächsten Teil laden …</button><button class="btn-leise" id="pl-fertig" type="button">Später</button></div>`);
+      $('#pl-weiter').onclick = () => { sheetZu(); $('#import-datei').click(); };
+      $('#pl-fertig').onclick = sheetZu;
+      return;
+    }
+    if (plan === schonDa) { toast(`${plan.name}: ${vAnz(vids.length)} übernommen`); return; }
+    toast(`${plan.name} hinzugefügt`, () => {
+      S.plaene = S.plaene.filter(x => x !== plan);
       const benutzt = new Set(S.plaene.flatMap(x => x.bloecke.flatMap(b => b.items.map(i => i.ue))));
-      neueUe.forEach(id => { if (!benutzt.has(id)) { clipsVon(S.uebungen[id]).forEach(c => videoEntsorgen(c.id)); delete S.uebungen[id]; } });
+      neueUe.forEach(id => { if (S.uebungen[id] && !benutzt.has(id)) { clipsVon(S.uebungen[id]).forEach(c => videoEntsorgen(c.id)); delete S.uebungen[id]; } });
       clipKeys = null; speichern(); zeige('plaene');
     });
-  });
+  };
+  const alsNeuen = () => {
+    const namen = new Set(S.plaene.map(x => x.name)), alt = p.name || 'Plan';
+    let name = alt, n = 2;
+    while (namen.has(name)) name = `${alt} (${n++})`;
+    p.id = uid(); p.name = name;
+    p.bloecke.forEach(b => { b.id = uid(); b.items.forEach(i => { i.id = uid(); }); });
+    return uebernehmen(p);
+  };
+  if (schonDa && vids.length) {
+    bestaetigen('Videos ergänzen?', `„${esc(schonDa.name)}“ ist schon auf diesem Gerät. ${vAnz(vids.length)} aus dieser Datei ${vids.length === 1 ? 'kommt' : 'kommen'} dazu, der Plan bleibt, wie er ist.`,
+      'Videos ergänzen', () => uebernehmen(schonDa), 'Als weiteren Plan hinzufügen', alsNeuen);
+    return;
+  }
+  if (schonDa) {
+    bestaetigen('Plan ist schon da', `„${esc(schonDa.name)}“ mit denselben Übungen ist schon auf diesem Gerät. Trotzdem noch einmal hinzufügen?`, 'Als weiteren Plan hinzufügen', alsNeuen);
+    return;
+  }
+  const vorhanden = Object.keys(z.uebungen).length - neueUe.length;
+  bestaetigen('Plan hinzufügen?', `„${esc(p.name || 'Plan')}“ mit ${nUe === 1 ? '1 Übung' : nUe + ' Übungen'}${vids.length ? ` und ${vAnz(vids.length)}` : ''}. Deine Pläne bleiben, wie sie sind.`
+    + (vorhanden ? ` ${vorhanden === 1 ? 'Eine Übung ist' : vorhanden + ' Übungen sind'} schon da und ${vorhanden === 1 ? 'wird' : 'werden'} mitbenutzt.` : ''), 'Hinzufügen', alsNeuen);
 }
 async function importZip(files) {
-  let neu = null; const videos = new Map();
+  let neu = null; const videos = new Map(), inhalte = new Set();
   try {
     for (const f of files) {
       for (const e of await zipLesen(f)) {
         if (e.meth !== 0) throw new Error('gepackt');
-        if (e.name === 'memofit.json' || e.name === 'memofit-plan.json') { if (!neu) neu = JSON.parse(await e.blob.text()); }
+        if (e.name === 'memofit.json' || e.name === 'memofit-plan.json') { const d = JSON.parse(await e.blob.text()); inhalte.add(istPlanDatei(d) ? d.plaene[0].id : 'alles'); if (!neu) neu = d; }
         else { const m = e.name.match(/^videos\/(.+)\.(\w+)$/); if (m) videos.set(m[1], new Blob([e.blob], { type: ENDUNG_TYP[m[2].toLowerCase()] || 'video/mp4' })); }
       }
     }
@@ -865,12 +918,12 @@ async function importZip(files) {
     toast(err.message === 'gepackt' ? 'Diese ZIP-Datei wurde neu gepackt. Bitte die Originaldatei von MemoFit nehmen.' : 'Diese Datei ist keine MemoFit-Sicherung');
     return;
   }
+  if (inhalte.size > 1) { toast('Das sind verschiedene Pläne. Bitte nacheinander laden, nur die Teile eines Plans zusammen.'); return; }
   if (istPlanDatei(neu)) { planLaden(neu, videos); return; }
   if (!neu || neu.version !== 1 || !Array.isArray(neu.plaene)) { toast('Diese Datei ist keine MemoFit-Sicherung'); return; }
   bestaetigen('Sicherung mit Videos laden?', `${neu.plaene.length} ${neu.plaene.length === 1 ? 'Plan' : 'Pläne'} und ${videos.size} ${videos.size === 1 ? 'Video' : 'Videos'}. Das ersetzt Pläne und Übungen, die jetzt auf diesem Gerät sind.`, 'Laden', async () => {
-    toast('Videos werden übernommen …');
-    for (const [id, blob] of videos) await videoSpeichern(id, blob);
-    S = zustandAus(neu); clipKeys = null; speichern(); zeige('start');
+    if (videos.size && !await videosUebernehmen([...videos])) return;
+    sheetZu(); S = zustandAus(neu); clipKeys = null; speichern(); zeige('start');
     toast(`Sicherung geladen · ${videos.size} ${videos.size === 1 ? 'Video' : 'Videos'}`);
   });
 }
